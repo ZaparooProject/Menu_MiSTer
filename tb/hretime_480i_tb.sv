@@ -80,7 +80,7 @@ always @(posedge clk) begin
 		got <= got + 1;
 	end
 	if(hs_out && !hs_out_d) begin
-		if(checking && got != 0) begin
+		if(checking) begin
 			min_px = (size == 2) ? H_ACTIVE - 6 : H_ACTIVE;
 			span = ((got - 1) * 4 * (64 + size)) / 64;
 			if(got < min_px || got > H_ACTIVE) begin
@@ -109,7 +109,16 @@ initial begin
 	repeat(8) @(posedge clk);
 	reset = 0;
 	wait_lines(3);
+	// Straight from reset and bypass to the narrowest step: the width was
+	// measured while bypassed, so the first line is already whole.
+	size = -8;
+	scale = -8;
 	enable = 1;
+	wait_lines(2);
+	repeat(4) @(posedge clk); // past the count of the last bypassed line
+	checking = 1;
+	wait_lines(3);
+	checking = 0;
 	for(size = -8; size <= 2; size = size + 1) begin
 		if(size != 0) begin
 			scale = (size < 0) ? size : size - 1;

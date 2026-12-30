@@ -109,7 +109,8 @@ end
 
 wire bypass = reset | ~enable_l;
 wire hs_pos = hs_in & ~hs_l;
-wire push = ce_in & de_in & ~bypass;
+// Also while bypassed, so the width is known on the first line after enable.
+wire push = ce_in & de_in;
 wire pop = ce_slow & started & (rcnt < wcnt);
 
 assign ce_out = bypass ? ce_in : ce_slow;
