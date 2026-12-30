@@ -441,6 +441,15 @@ always@(posedge clk_sys) begin
 		LFB_STRIDE <= magik_lfb_stride;
 	end
 
+	// Menu fork: a line's start is clear of both syncs, so a new position
+	// taken here never cuts a sync pulse short.
+	geom_de <= {geom_de[1:0], hdmi_de};
+	if(geom_pending && geom_de[2:1] == 2'b01) begin
+		geom_pending <= 0;
+		{WIDTH,  HFP, HS[11:0], HBP} <= {geom[0], geom[1], geom[2], geom[3]};
+		{HEIGHT, VFP, VS[11:0], VBP} <= {geom[4], geom[5], geom[6], geom[7]};
+	end
+
 	coef_wr <= 0;
 	sl_r <= FB_EN ? 2'b00 : scanlines;
 
@@ -498,7 +507,20 @@ always@(posedge clk_sys) begin
 				cfg_set <= 1;
 				scaler_out <= 1;
 			end
-			if(cmd == 'h20) begin
+			if(cmd == 'h20 && (cnt ? geom_only : io_din[13])) begin
+				// Menu fork: move the picture inside the mode it has. Applied
+				// as one so the totals never change, and without the PLL
+				// restart below, which drops the signal.
+				if(!cnt) begin
+					geom_only <= 1;
+					geom_pending <= 0;
+				end
+				if(cnt<8) geom[cnt[2:0]] <= io_din[11:0];
+				if(cnt==7) geom_pending <= 1;
+			end
+			else if(cmd == 'h20) begin
+				geom_only <= 0;
+				geom_pending <= 0;
 				cfg_set <= 0;
 				if(cnt<8) begin
 					case(cnt[2:0])
@@ -854,15 +876,15 @@ wire         bob_deint;
 		.o_vbl    (hdmi_vbl),
 		.o_brd    (hdmi_brd),
 		.o_lltune (lltune),
-		.htotal   (WIDTH + HFP + HBP + HS[11:0]),
-		.hsstart  (WIDTH + HFP),
-		.hsend    (WIDTH + HFP + HS[11:0]),
+		.htotal   (HTOTAL),
+		.hsstart  (HSSTART),
+		.hsend    (HSEND),
 		.hdisp    (WIDTH),
 		.hmin     (hmin),
 		.hmax     (hmax),
-		.vtotal   (HEIGHT + VFP + VBP + VS[11:0]),
-		.vsstart  (HEIGHT + VFP),
-		.vsend    (HEIGHT + VFP + VS[11:0]),
+		.vtotal   (VTOTAL),
+		.vsstart  (VSSTART),
+		.vsend    (VSEND),
 		.vdisp    (HEIGHT),
 		.vmin     (vmin),
 		.vmax     (vmax),
@@ -1141,6 +1163,23 @@ reg  [11:0] VFP     = 4;
 reg  [12:0] VS      = 5;
 reg  [11:0] VBP     = 36;
 reg         HDMI_PR = 0;
+
+reg         geom_only = 0;
+reg         geom_pending = 0;
+reg   [2:0] geom_de = 0;
+reg  [11:0] geom[0:7];
+
+// The scaler samples these in its own clock domain, so they are registered:
+// a total that does not change must not glitch while its parts do.
+reg  [11:0] HTOTAL, HSSTART, HSEND, VTOTAL, VSSTART, VSEND;
+always @(posedge clk_sys) begin
+	HTOTAL  <= WIDTH + HFP + HBP + HS[11:0];
+	HSSTART <= WIDTH + HFP;
+	HSEND   <= WIDTH + HFP + HS[11:0];
+	VTOTAL  <= HEIGHT + VFP + VBP + VS[11:0];
+	VSSTART <= HEIGHT + VFP;
+	VSEND   <= HEIGHT + VFP + VS[11:0];
+end
 
 wire [63:0] reconfig_to_pll;
 wire [63:0] reconfig_from_pll;
@@ -1530,8 +1569,7 @@ zaparoo_hretime vga_hretime
 	.reset(reset),
 	.ce_in(vga_ce_dot),
 	.enable(crt_hsize_en),
-	// Base 4 clocks per sample in every mode (the proven 480i cadence);
-	// 480i gating happens upstream in zaparoo_hsize_map.
+	// Base 4 clocks per sample in every mode (the 480i cadence).
 	.mode(2'd1),
 	.scale(crt_hsize_scale),
 	.din(vga_data_osd0),

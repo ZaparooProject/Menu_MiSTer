@@ -5,16 +5,15 @@
 // entirely (bypass). hretime's scale input is zero-skip (-8..-1 direct,
 // 0..+7 mean effective +1..+8), so positive UI values shift down by one.
 //
-// 480i (mode 1) always bypasses: effective size is forced to zero while the
-// saved progressive value is preserved upstream (reader/TOML keep it).
+// The same steps apply in every mode: the retimer samples at 13.5 MHz
+// whatever the video standard, which is one 480i pixel.
 module zaparoo_hsize_map (
-    input  wire        [1:0] mode,
     input  wire signed [7:0] h_size,
     output wire              enable,
     output wire signed [3:0] scale
 );
 
-assign enable = (h_size != 8'sd0) && (mode != 2'd1);
+assign enable = (h_size != 8'sd0);
 
 wire signed [7:0] mapped = h_size[7] ? h_size : h_size - 8'sd1;
 assign scale = mapped[3:0];

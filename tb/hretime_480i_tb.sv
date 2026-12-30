@@ -1,6 +1,8 @@
 // Self-checking 480i /4 retimer test at the Menu's 54 MHz master rate.
-// -8 shrink must retain all 720 pixels and never emit faster than one pixel
-// every three master clocks, leaving time for a registered M10K read.
+// Every UI step but +2 must retain all 720 pixels, and none may emit faster
+// than one pixel every three master clocks, leaving time for a registered M10K
+// read. At +2 the line outgrows the 19-pixel front porch: the incoming sync
+// cuts the last few pixels, which must be a clean cut and not a wrap.
 `timescale 1ns/1ps
 
 module hretime_480i_tb;
@@ -18,6 +20,10 @@ reg [1:0] div = 0;
 reg ce_in = 0;
 reg [9:0] hcount = 0;
 reg enable = 0;
+reg signed [3:0] scale = -4'sd8;
+integer size = -8;
+integer span;
+integer min_px;
 
 always @(posedge clk) begin
 	if(reset) begin
@@ -38,7 +44,7 @@ wire ce_out, hs_out, de_out;
 wire [23:0] dout;
 zaparoo_hretime dut
 (
-	.clk(clk), .reset(reset), .ce_in(ce_in), .enable(enable), .mode(2'd1), .scale(-4'sd8),
+	.clk(clk), .reset(reset), .ce_in(ce_in), .enable(enable), .mode(2'd1), .scale(scale),
 	.din({14'd0, hcount}), .hs_in(hs_in), .vs_in(1'b0), .de_in(de_in),
 	.ce_out(ce_out), .dout(dout), .hs_out(hs_out), .vs_out(), .de_out(de_out)
 );
@@ -74,13 +80,15 @@ always @(posedge clk) begin
 		got <= got + 1;
 	end
 	if(hs_out && !hs_out_d) begin
-		if(checking && got != 0) begin
-			if(got != H_ACTIVE) begin
-				$display("FAIL: 480i emitted %0d pixels, expected %0d", got, H_ACTIVE);
+		if(checking) begin
+			min_px = (size == 2) ? H_ACTIVE - 6 : H_ACTIVE;
+			span = ((got - 1) * 4 * (64 + size)) / 64;
+			if(got < min_px || got > H_ACTIVE) begin
+				$display("FAIL: 480i size %0d emitted %0d pixels, expected %0d", size, got, min_px);
 				errors <= errors + 1;
 			end
-			if(last_tick - first_tick < 2512 || last_tick - first_tick > 2521) begin
-				$display("FAIL: 480i active span %0d, expected about 2516", last_tick - first_tick);
+			if(last_tick - first_tick < span - 4 || last_tick - first_tick > span + 5) begin
+				$display("FAIL: 480i size %0d active span %0d, expected about %0d", size, last_tick - first_tick, span);
 				errors <= errors + 1;
 			end
 		end
@@ -101,12 +109,26 @@ initial begin
 	repeat(8) @(posedge clk);
 	reset = 0;
 	wait_lines(3);
+	// Straight from reset and bypass to the narrowest step: the width was
+	// measured while bypassed, so the first line is already whole.
+	size = -8;
+	scale = -8;
 	enable = 1;
-	wait_lines(6);
+	wait_lines(2);
+	repeat(4) @(posedge clk); // past the count of the last bypassed line
 	checking = 1;
 	wait_lines(3);
 	checking = 0;
-	if(errors == 0) $display("PASS: 480i -8 hretime preserves pixels with safe M10K cadence");
+	for(size = -8; size <= 2; size = size + 1) begin
+		if(size != 0) begin
+			scale = (size < 0) ? size : size - 1;
+			wait_lines(6);
+			checking = 1;
+			wait_lines(3);
+			checking = 0;
+		end
+	end
+	if(errors == 0) $display("PASS: 480i hretime sizes every step with safe M10K cadence");
 	else $fatal(1, "%0d 480i hretime check(s) failed", errors);
 	$finish;
 end

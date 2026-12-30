@@ -390,17 +390,14 @@ native_video_top native_video
 
 // Analog H-size sideband to sys_top's post-OSD retimer. Everything here is
 // CLK_VIDEO-domain and quasi-static (h_size is two-flop synced inside
-// native_video_top, native_mode is the timing module's latched mode), so no
-// new CDC is introduced; hretime latches the controls per line at HSYNC.
+// native_video_top), so no new CDC is introduced; hretime latches the controls
+// per line at HSYNC.
 zaparoo_hsize_map hsize_map
 (
-	.mode   (native_mode),
 	.h_size (native_h_size),
 	.enable (CRT_HSIZE_EN),
 	.scale  (CRT_HSIZE_SCALE)
 );
-// (480i bypass is decided here in hsize_map; sys_top's retimer runs at a
-// constant 13.5 MHz sample rate in every mode.)
 
 // Upstream's cosine wave and grayscale math, with a clocked noise source so
 // the static looks the same on every build. native timing stretches new_frame
