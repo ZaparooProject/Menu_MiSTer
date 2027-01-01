@@ -19,7 +19,14 @@ run_test() {
 	top=$1
 	name=$2
 	shift 2
-	iverilog -g2012 -I ../sys -s "$top" -o "$out/$name.vvp" "$@"
+	if ! iverilog -g2012 -I ../sys -s "$top" -o "$out/$name.vvp" "$@" >"$out/$name.log" 2>&1; then
+		# Reported with the rest, once what is already running is done.
+		echo "compilation failed" >>"$out/$name.log"
+		echo 1 >"$out/$name.status"
+		started=$((started + 1))
+		names="$names $name"
+		return
+	fi
 	while [ $((started - $(find "$out" -name '*.status' | wc -l))) -ge "$jobs" ]; do
 		sleep 0.2
 	done
@@ -28,7 +35,7 @@ run_test() {
 	(
 		status=0
 		# shellcheck disable=SC2086
-		timeout 600 vvp "$out/$name.vvp" $PLUSARGS >"$out/$name.log" 2>&1 || status=$?
+		timeout 600 vvp "$out/$name.vvp" $PLUSARGS >>"$out/$name.log" 2>&1 || status=$?
 		echo "$status" >"$out/$name.status"
 	) &
 }
