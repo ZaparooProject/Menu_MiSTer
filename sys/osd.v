@@ -9,6 +9,14 @@ module osd
 	input  [15:0] io_din,
 
 	input         clk_video,
+	// Nonzero: fixed video clocks per OSD dot, skipping the DE-width
+	// measurement. The measurement picks floor(active_width/512), which at the
+	// Menu core's 54 MHz video clock lands on 5 clocks against 8-clock pixels:
+	// the 5:8 beat makes glyph strokes alternate width. A rotated OSD is half
+	// as many dots across, so its dots are twice as wide, as in the measurement.
+	input   [3:0] dot_clocks,
+	// Interlaced field number, 0 when progressive.
+	input         field,
 	input  [23:0] din,
 	input         de_in,
 	input         vs_in,
@@ -22,13 +30,6 @@ module osd
 );
 
 parameter  OSD_COLOR    =  3'd4;
-// Nonzero: fixed video clocks per OSD dot, skipping the DE-width
-// measurement. The measurement picks floor(active_width/512), which at the
-// Menu core's 54 MHz video clock lands on 5 clocks against 8-clock pixels:
-// the 5:8 beat makes glyph strokes alternate width. Pinning the analog
-// instance to 4 restores the 27 MHz look (half a progressive pixel, one
-// 480i pixel, per OSD dot).
-parameter  FIXED_PIXSZ  = 0;
 
 localparam OSD_WIDTH    = 12'd256;
 localparam OSD_HEIGHT   = 12'd64;
@@ -122,7 +123,7 @@ always @(posedge clk_video) begin
 	if(~deD && de_in) cnt <= 0;
 
 	if(deD && ~de_in) begin
-		pixsz  <= (FIXED_PIXSZ != 0) ? FIXED_PIXSZ - 1 :
+		pixsz  <= (dot_clocks != 0) ? ({18'd0, dot_clocks} << rot[0]) - 1'd1 :
 		          (((cnt+1'b1) >> (9-rot[0])) > 1) ? (((cnt+1'b1) >> (9-rot[0])) - 1'd1) : 22'd0;
 		pixcnt <= 0;
 	end
@@ -174,7 +175,7 @@ always @(posedge clk_video) begin
 	reg [21:0] osd_hcnt2;
 	reg        osd_de1,osd_de2;
 	reg  [1:0] osd_en;
-	reg        f1;
+	reg        f1 = 0;
 	reg        half;
 
 	if(ce_pix) begin
@@ -251,7 +252,9 @@ always @(posedge clk_video) begin
 			end
 			if(v_osd_start == v_cnt) begin
 				{osd_div,osd_vcnt} <= 0;
-				if(info && rot == 3) osd_vcnt <= 22'd256-infow;
+				// Halved rotated rows: each interlaced field draws the ones the other skips.
+				if(half && rot[0]) osd_vcnt <= ((info && rot == 3) ? 22'd256-infow : 22'd0) + field;
+				else if(info && rot == 3) osd_vcnt <= 22'd256-infow;
 				else if(OSD_HDR && !rot) osd_vcnt <= {~info, 3'b000, ~info, 7'b0000000};
 			end
 		end

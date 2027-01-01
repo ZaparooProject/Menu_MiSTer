@@ -154,5 +154,7 @@ output  [6:0] USER_OUT,
 // quasi-static). Consumed by sys_top's zaparoo_hretime after the VGA OSD.
 output        CRT_HSIZE_EN,
 output signed [3:0] CRT_HSIZE_SCALE,
+// 16:9 raster: six clocks a pixel instead of eight (CLK_VIDEO domain).
+output        CRT_WIDE,
 
 input         OSD_STATUS

@@ -7,7 +7,8 @@
 // impossible without the offset). Also exercises the h/v offset trims and
 // their clamping.
 //
-// Run: tb/run.sh
+// The 16:9 rasters are measured the same way in a separate -DTIMING_TB_WIDE
+// build. Run: tb/run.sh
 
 `timescale 1ns/1ps
 
@@ -19,6 +20,8 @@ always #9.2593 clk = ~clk;    // 54 MHz
 reg reset = 1;
 
 reg        [1:0] mode_in     = 2'd0;
+reg              wide_in     = 1'b0;
+wire             vwide;
 reg signed [7:0] h_offset_in = 8'sd0;
 reg signed [5:0] v_offset_in = 6'sd0;
 
@@ -27,13 +30,17 @@ wire       field, hsync, vsync, hblank, vblank, de, new_frame, new_line;
 wire [9:0] hcount;
 wire [8:0] vcount;
 
-// ce_pix divider mirrors menu.sv: /8 (6.75 MHz) progressive, /4 (13.5 MHz) 480i.
+// ce_pix divider mirrors menu.sv: /8 (6.75 MHz) progressive, /4 (13.5 MHz) 480i,
+// /6 (9 MHz) wide.
 reg [2:0] ce_div = 0;
+reg [2:0] wide_div = 0;
 reg       ce_pix = 0;
 always @(posedge clk) begin
 	if (reset) ce_div <= 3'd0;
 		else  ce_div <= ce_div + 3'd1;
-	ce_pix <= (mode == 2'd1) ? (ce_div[1:0] == 2'd0) : (ce_div == 3'd0);
+	wide_div <= (reset || wide_div == 3'd5) ? 3'd0 : wide_div + 3'd1;
+	ce_pix <= (mode == 2'd1) ? (ce_div[1:0] == 2'd0) :
+	          vwide ? (wide_div == 3'd0) : (ce_div == 3'd0);
 end
 
 native_video_timing dut
@@ -42,9 +49,11 @@ native_video_timing dut
 	.ce_pix      (ce_pix),
 	.reset       (reset),
 	.mode_in     (mode_in),
+	.wide_in     (wide_in),
 	.h_offset_in (h_offset_in),
 	.v_offset_in (v_offset_in),
 	.mode        (mode),
+	.wide        (vwide),
 	.field       (field),
 	.hsync       (hsync),
 	.vsync       (vsync),
@@ -139,6 +148,45 @@ initial begin
 	repeat (8) @(posedge clk);
 	reset = 0;
 
+`ifdef TIMING_TB_WIDE
+	wide_in = 1'b1;
+	settle(4);
+	$display("--- wide mode 0: 468x240p60 (same line and field times as 4:3) ---");
+	check("wide ntsc latched",           {31'd0, vwide}, 1);
+	check("wide ntsc line (clocks)",     hs_period * 6, 429 * 8);
+	check("wide ntsc hsync width (px)",  hs_width,      43);
+	check("wide ntsc sync->active (px)", hs_to_de,      88);     // 43 sync + 45 BP
+	check("wide ntsc active width (px)", de_width,      468);
+	check("wide ntsc field period (px)", vs_period,     572*262);
+	check("wide ntsc active lines",      de_lines_last, 240);
+	h_offset_in = 8'sd9;    settle(4);
+	check("wide h=+9 sync->active",      hs_to_de,      97);
+	h_offset_in = -8'sd31;  settle(4);
+	check("wide h=-31 sync->active",     hs_to_de,      57);
+	check("wide h=-31 line period",      hs_period,     572);
+	h_offset_in = 8'sd0;
+
+	mode_in = 2'd2;
+	settle(4);
+	$display("--- wide mode 2: 468x288p50 ---");
+	check("wide pal line (clocks)",      hs_period * 6, 432 * 8);
+	check("wide pal hsync width (px)",   hs_width,      43);
+	check("wide pal sync->active (px)",  hs_to_de,      93);     // 43 sync + 50 BP
+	check("wide pal active width (px)",  de_width,      468);
+	check("wide pal field period (px)",  vs_period,     576*312);
+	check("wide pal active lines",       de_lines_last, 288);
+
+	mode_in = 2'd1;
+	settle(5);
+	check("480i ignores wide",           {31'd0, vwide}, 0);
+	check("480i line period",            hs_period,     858);
+	check("480i active width",           de_width,      720);
+
+	mode_in = 2'd0;
+	wide_in = 1'b0;
+	settle(4);
+	check("4:3 restored",                de_width,      352);
+`else
 	// ---- mode 0: 352x240p60 NTSC --------------------------------------
 	settle(3);
 	$display("--- mode 0: 352x240p60 (line 63.556us, 15734.27 Hz, 60.05 Hz) ---");
@@ -228,6 +276,7 @@ initial begin
 	check("ntsc restore line period",   hs_period, 429);
 	check("ntsc restore sync->active",  hs_to_de,  65);
 	check("ntsc restore field flat",    {31'd0, vs_field}, 0);
+`endif
 
 	if (errors == 0) $display("ALL CHECKS PASSED");
 	else begin

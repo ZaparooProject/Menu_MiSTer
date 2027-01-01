@@ -5,7 +5,8 @@
 // resampling or changing normal HDMI/ascal. Raw direct-video HDMI follows the
 // same analogue branch. The Menu feeds it 13.5 MHz samples (four 54 MHz
 // clocks each): one 480i pixel, or half a progressive pixel = one OSD dot,
-// so the OSD's half-pixel strokes survive retiming.
+// so the OSD's half-pixel strokes survive retiming. The 16:9 rasters feed it
+// 18 MHz samples (three clocks each), again half a pixel.
 //
 // The source is intentionally based on jtframe_hretime by Andrea Bogazzi and
 // the CRT-Adjust module by Umberto Parisi. It is kept as a Menu-specific
@@ -78,7 +79,8 @@ reg [3:0] base_l = MAX_BASE;
 wire signed [4:0] effective_scale =
 	{scale_l[3], scale_l} + {4'd0, ~scale_l[3]};
 wire [ACCW-1:0] next_acc = acc + STEP[ACCW-1:0];
-wire [3:0] base_from_mode = (mode == 2'd1) ? 4'd4 : 4'd8;
+// mode: 1 = four clocks per sample, 2 = three, otherwise eight.
+wire [3:0] base_from_mode = (mode == 2'd1) ? 4'd4 : (mode == 2'd2) ? 4'd3 : 4'd8;
 
 reg [ACCW-1:0] period = MAX_BASE * STEP;
 reg [HW-1:0] extra_px = 0;
@@ -97,6 +99,7 @@ always @(posedge clk) begin : delay_pipeline
 	else begin
 		abs_scale = effective_scale[4] ? -effective_scale : effective_scale;
 		period <= (base_l == 4'd4) ? 4 * (STEP + effective_scale) :
+			(base_l == 4'd3) ? 3 * (STEP + effective_scale) :
 			8 * (STEP + effective_scale);
 		product = nactive * abs_scale;
 		extra_px <= product[PW-1:SLOG];
@@ -187,9 +190,9 @@ always @(posedge clk) begin
 		vs_dly <= 0;
 	end
 	else begin
-		// M10K read is registered. With the 54 MHz Menu cadence, the fastest
-		// permitted output (480i, -8) is one pixel per three clocks, so data
-		// settles before every pop.
+		// M10K read is registered, so a pop needs two clocks after the last one
+		// for its data to settle. With the 54 MHz Menu cadence, the fastest
+		// permitted output (wide, -8) pops every two or three clocks.
 		mem_rd <= pixel_mem[rptr];
 		if(hs_pos) begin
 			rptr <= 0;

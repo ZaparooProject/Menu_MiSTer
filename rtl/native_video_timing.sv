@@ -3,8 +3,13 @@
 //   mode 0: 352x240p60 (NTSC)    ce_pix = 27/4 = 6.75 MHz, 429x262,  15734.27 Hz
 //   mode 1: 720x480i60 (CEA-861) ce_pix = 27/2 = 13.5 MHz, 858x525,  15734.27 Hz
 //   mode 2: 352x288p50 (PAL)     ce_pix = 27/4 = 6.75 MHz, 432x312,  15625.00 Hz
+//   wide 0: 468x240p60 (16:9)    ce_pix = 27/3 = 9 MHz,    572x262,  15734.27 Hz
+//   wide 2: 468x288p50 (16:9)    ce_pix = 27/3 = 9 MHz,    576x312,  15625.00 Hz
 //
-// mode_in/h_offset_in/v_offset_in are quasi-static (two-flop synchronized by
+// Wide packs a third more pixels into the same picture time, so on a 16:9 tube
+// a pixel keeps the shape it has on a 4:3 one. Line and frame rates do not move.
+//
+// mode_in/wide_in/h_offset_in/v_offset_in are quasi-static (two-flop synchronized by
 // the caller) and are latched here at the field wrap so a mid-frame update
 // can't corrupt sync. Offsets shift the image by repartitioning front/back
 // porch; totals are invariant, so line/frame rates never move. Out-of-range
@@ -18,10 +23,12 @@ module native_video_timing
 	input  wire       reset,
 
 	input  wire        [1:0] mode_in,
+	input  wire              wide_in,      // 16:9 raster; ignored in 480i
 	input  wire signed [7:0] h_offset_in,  // + = right, honored -31..+9 px
 	input  wire signed [5:0] v_offset_in,  // + = down,  honored -14..+2 lines
 
 	output reg  [1:0] mode,    // latched active mode; selects the ce_pix divider
+	output reg        wide,    // latched with mode
 	output reg        field,   // 480i field number, 0 in progressive modes
 	output reg        hsync,
 	output reg        vsync,
@@ -55,11 +62,21 @@ always @* begin
 		V_TOTAL  = field ? 9'd263 : 9'd262;
 	end
 	MODE_PAL: begin
-		H_ACTIVE = 10'd352; H_FP = 10'd11; H_SYNC = 7'd32; H_BP = 10'd37; H_TOTAL = 10'd432;
+		if(wide) begin
+			H_ACTIVE = 10'd468; H_FP = 10'd15; H_SYNC = 7'd43; H_BP = 10'd50; H_TOTAL = 10'd576;
+		end
+		else begin
+			H_ACTIVE = 10'd352; H_FP = 10'd11; H_SYNC = 7'd32; H_BP = 10'd37; H_TOTAL = 10'd432;
+		end
 		V_ACTIVE = 9'd288;  V_FP = 9'd3;   V_SYNC = 5'd3;  V_BP = 9'd18;  V_TOTAL = 9'd312;
 	end
 	default: begin // MODE_NTSC
-		H_ACTIVE = 10'd352; H_FP = 10'd12; H_SYNC = 7'd32; H_BP = 10'd33; H_TOTAL = 10'd429;
+		if(wide) begin
+			H_ACTIVE = 10'd468; H_FP = 10'd16; H_SYNC = 7'd43; H_BP = 10'd45; H_TOTAL = 10'd572;
+		end
+		else begin
+			H_ACTIVE = 10'd352; H_FP = 10'd12; H_SYNC = 7'd32; H_BP = 10'd33; H_TOTAL = 10'd429;
+		end
 		V_ACTIVE = 9'd240;  V_FP = 9'd3;   V_SYNC = 5'd3;  V_BP = 9'd16;  V_TOTAL = 9'd262;
 	end
 	endcase
@@ -105,6 +122,7 @@ wire field_wrap = line_wrap && (vcount == V_TOTAL - 9'd1);
 always @(posedge clk) begin
 	if(reset) begin
 		mode      <= MODE_NTSC;
+		wide      <= 1'b0;
 		field     <= 1'b0;
 		h_offset  <= 8'sd0;
 		v_offset  <= 6'sd0;
@@ -138,6 +156,7 @@ always @(posedge clk) begin
 		// zero, so every line of a field is cut from one parameter set.
 		if(field_wrap) begin
 			mode     <= next_mode;
+			wide     <= wide_in && next_mode != MODE_480I;
 			if(next_mode != MODE_480I) field <= 1'b0;
 			h_offset <= clamp_h(h_offset_in);
 			v_offset <= clamp_v(v_offset_in);
