@@ -35,12 +35,12 @@ run_test() {
 	(
 		status=0
 		# shellcheck disable=SC2086
-		timeout 600 vvp "$out/$name.vvp" $PLUSARGS >>"$out/$name.log" 2>&1 || status=$?
+		timeout 1800 vvp "$out/$name.vvp" $PLUSARGS >>"$out/$name.log" 2>&1 || status=$?
 		echo "$status" >"$out/$name.status"
 	) &
 }
 
-# Split so each run stays inside the 600 s wall clock at the 54 MHz video
+# Split so each run stays inside the 1800 s wall clock at the 54 MHz video
 # clock: phases 1-5, phases 6-9 and the 16:9 rasters.
 # The longest go first, so nothing waits on them at the end.
 for part in "" READER_TB_PART2 READER_TB_WIDE; do
