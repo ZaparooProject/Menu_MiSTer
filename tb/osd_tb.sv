@@ -20,6 +20,7 @@ integer h_active, h_total, h_sync_start, h_sync_end, px_clocks, dot;
 integer v_active, v_total;
 reg interlaced;
 integer errors = 0;
+reg custom = 0; // +osd: not the alternating test rows
 
 task set_mode(input integer m);
 	begin
@@ -196,7 +197,7 @@ task run(input integer m, input integer r);
 		check(off_y >= -8 && off_y <= 16, "vertical centering");
 		if(m == 1) begin
 			measure();
-			if(r[0]) begin
+			if(r[0] && !custom) begin
 				check(lit0 + lit_lines > 100 && dark0 + dark_lines > 100, "480i shows every row");
 				check((lit0 == 0) != (lit_lines == 0), "480i fields show different rows");
 			end
@@ -207,7 +208,10 @@ endtask
 initial begin
 	set_mode(0);
 	for(i = 0; i < 5120; i = i + 1) dut.osd_buffer[i] = i[0] ? 8'hFF : 8'h00;
-	if($value$plusargs("osd=%s", name)) $readmemh(name, dut.osd_buffer);
+	if($value$plusargs("osd=%s", name)) begin
+		custom = 1;
+		$readmemh(name, dut.osd_buffer);
+	end
 	repeat(20) @(posedge clk);
 	if($value$plusargs("mode=%d", mode)) begin
 		if(!$value$plusargs("rot=%d", rot)) rot = 0;
