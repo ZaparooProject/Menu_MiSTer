@@ -34,6 +34,7 @@ module native_video_top
 	output wire        vga_new_frame,
 
 	output wire  [1:0] vga_mode,   // active timing mode; selects ce_pix divider
+	output wire        vga_wide,   // active 16:9 raster, latched with vga_mode
 	output wire signed [7:0] vga_h_size, // analog H size for the sys_top retimer
 	output wire        vga_field,  // 480i field number (VGA_F1)
 	output wire        active
@@ -54,13 +55,16 @@ wire  [1:0] rd_mode;
 wire signed [7:0] rd_h_offset;
 wire signed [5:0] rd_v_offset;
 wire signed [7:0] rd_h_size;
+wire        rd_wide;
 
 reg [1:0] mode_sync     [1:0];
 reg [7:0] h_offset_sync [1:0];
 reg [5:0] v_offset_sync [1:0];
 reg [7:0] h_size_sync   [1:0];
+reg       wide_sync     [1:0];
 always @(posedge clk_vid) begin
 	mode_sync[0]     <= rd_mode;       mode_sync[1]     <= mode_sync[0];
+	wide_sync[0]     <= rd_wide;       wide_sync[1]     <= wide_sync[0];
 	h_offset_sync[0] <= rd_h_offset;   h_offset_sync[1] <= h_offset_sync[0];
 	h_size_sync[0]   <= rd_h_size;     h_size_sync[1]   <= h_size_sync[0];
 	v_offset_sync[0] <= rd_v_offset;   v_offset_sync[1] <= v_offset_sync[0];
@@ -72,9 +76,11 @@ native_video_timing timing
 	.ce_pix      (ce_pix),
 	.reset       (reset),
 	.mode_in     (mode_sync[1]),
+	.wide_in     (wide_sync[1]),
 	.h_offset_in ($signed(h_offset_sync[1])),
 	.v_offset_in ($signed(v_offset_sync[1])),
 	.mode        (vga_mode),
+	.wide        (vga_wide),
 	.field       (tim_field),
 	.hsync       (tim_hs),
 	.vsync       (tim_vs),
@@ -115,6 +121,7 @@ native_video_reader reader
 	.h_offset_out   (rd_h_offset),
 	.v_offset_out   (rd_v_offset),
 	.h_size_out     (rd_h_size),
+	.wide_out       (rd_wide),
 
 	.r_out          (vga_r),
 	.g_out          (vga_g),

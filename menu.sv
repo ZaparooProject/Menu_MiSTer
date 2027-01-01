@@ -328,13 +328,15 @@ wire snow_allowed = status[10];
 // for fine-grained analog H-size retiming). ce_pix /8 = 6.75 MHz gives
 // exactly 15734.27 Hz (NTSC, 429-px line) and 15625.00 Hz (PAL, 432-px
 // line); the 480i mode runs /4 = 13.5 MHz with an 858-px line for the same
-// 15734.27 Hz. Both the cosine fallback and the FB reader use this ce_pix.
+// 15734.27 Hz. The 16:9 rasters run /6 = 9 MHz with 572 and 576-px lines
+// for the same line rates. Both the cosine fallback and the FB reader use this ce_pix.
 wire [1:0] native_mode;
 wire ce_pix;
 zaparoo_pixel_enable pixel_enable (
 	.clk(CLK_VIDEO),
 	.reset(RESET | ~vid_locked),
 	.mode(native_mode),
+	.wide(CRT_WIDE),
 	.ce_pix(ce_pix)
 );
 
@@ -383,6 +385,7 @@ native_video_top native_video
 	.vga_vcount     (native_vcount),
 	.vga_new_frame  (native_new_frame),
 	.vga_mode       (native_mode),
+	.vga_wide       (CRT_WIDE),
 	.vga_field      (native_field),
 	.vga_h_size     (native_h_size),
 	.active         (native_active)

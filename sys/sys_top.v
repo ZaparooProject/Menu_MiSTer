@@ -1310,6 +1310,8 @@ cyclonev_hps_interface_peripheral_i2c hdmi_i2c
 		.io_din(io_din),
 
 		.clk_video(clk_hdmi),
+		.dot_clocks(4'd0),
+		.field(1'b0),
 		.din(hdmi_data_mask),
 		.hs_in(hdmi_hs_mask),
 		.vs_in(hdmi_vs_mask),
@@ -1521,9 +1523,10 @@ scanlines #(0) VGA_scanlines
 
 wire [23:0] vga_data_osd0;
 wire        vga_vs_osd0, vga_hs_osd0, vga_de_osd0;
-// Pin the OSD dot width at the 54 MHz clock (see FIXED_PIXSZ in osd.v);
+// Pin the OSD dot width at the 54 MHz clock (see dot_clocks in osd.v);
 // the HDMI instance keeps measuring, its scaled stream is 1 clk/pixel.
-osd #(.FIXED_PIXSZ(4)) vga_osd
+wire        crt_wide;
+osd vga_osd
 (
 	.clk_sys(clk_sys),
 
@@ -1533,6 +1536,9 @@ osd #(.FIXED_PIXSZ(4)) vga_osd
 	.osd_status(osd_status),
 
 	.clk_video(clk_vid),
+	// Half a progressive pixel, or one 480i pixel.
+	.dot_clocks(crt_wide ? 4'd3 : 4'd4),
+	.field(f1),
 	.din(vga_data_sl),
 	.hs_in(vga_hs_sl),
 	.vs_in(vga_vs_sl),
@@ -1545,13 +1551,14 @@ osd #(.FIXED_PIXSZ(4)) vga_osd
 );
 
 // The retimer samples at a constant 13.5 MHz (clk_vid/4): one 480i pixel,
-// or half a progressive pixel = one OSD dot (osd.v FIXED_PIXSZ). Sampling
+// or half a progressive pixel = one OSD dot (osd.v dot_clocks). Sampling
 // at the OSD dot rate carries the OSD's half-pixel glyph strokes through
 // the retimer intact; a pixel-rate CE keeps only one of the two dots per
 // pixel and decimates the OSD font. Dot and pixel grids are phase-stable
 // against this free-running divider, so each dot is sampled exactly once.
+// The 16:9 rasters have six clocks a pixel, so theirs is clk_vid/3.
 reg [1:0] vga_ce_dot_div = 0;
-always @(posedge clk_vid) vga_ce_dot_div <= vga_ce_dot_div + 1'd1;
+always @(posedge clk_vid) vga_ce_dot_div <= (crt_wide && vga_ce_dot_div >= 2'd2) ? 2'd0 : vga_ce_dot_div + 1'd1;
 wire vga_ce_dot = (vga_ce_dot_div == 2'd0);
 
 // Menu-fork analog H-size retimer (rtl/zaparoo_hretime.sv). Analog branch
@@ -1569,8 +1576,8 @@ zaparoo_hretime vga_hretime
 	.reset(reset),
 	.ce_in(vga_ce_dot),
 	.enable(crt_hsize_en),
-	// Base 4 clocks per sample in every mode (the 480i cadence).
-	.mode(2'd1),
+	// Base 4 clocks per sample (the 480i cadence), 3 in the 16:9 rasters.
+	.mode(crt_wide ? 2'd2 : 2'd1),
 	.scale(crt_hsize_scale),
 	.din(vga_data_osd0),
 	.hs_in(vga_hs_osd0),
@@ -1934,6 +1941,7 @@ emu emu
 	.VGA_SCALER(vga_force_scaler),
 	.CRT_HSIZE_EN(crt_hsize_en),
 	.CRT_HSIZE_SCALE(crt_hsize_scale),
+	.CRT_WIDE(crt_wide),
 
 `ifndef MISTER_DUAL_SDRAM
 	.VGA_DISABLE(VGA_DISABLE),

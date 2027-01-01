@@ -1,4 +1,6 @@
-// Self-checking 480i /4 retimer test at the Menu's 54 MHz master rate.
+// Self-checking 480i /4 retimer test at the Menu's 54 MHz master rate. With
+// -DWIDE it runs the 16:9 rasters' /3 half-pixel samples instead, which may
+// come out every two clocks: the registered read has settled by then.
 // Every UI step but +2 must retain all 720 pixels, and none may emit faster
 // than one pixel every three master clocks, leaving time for a registered M10K
 // read. At +2 the line outgrows the 19-pixel front porch: the incoming sync
@@ -7,10 +9,23 @@
 
 module hretime_480i_tb;
 
+`ifdef WIDE
+localparam integer H_ACTIVE = 936;
+localparam integer H_FP = 32;
+localparam integer H_SYNC = 86;
+localparam integer H_BP = 90;
+localparam integer DIV = 3;
+localparam integer MIN_GAP = 2;
+localparam [1:0] MODE = 2'd2;
+`else
 localparam integer H_ACTIVE = 720;
 localparam integer H_FP = 19;
 localparam integer H_SYNC = 62;
 localparam integer H_BP = 57;
+localparam integer DIV = 4;
+localparam integer MIN_GAP = 3;
+localparam [1:0] MODE = 2'd1;
+`endif
 localparam integer H_TOTAL = H_ACTIVE + H_FP + H_SYNC + H_BP;
 
 reg clk = 0;
@@ -18,7 +33,7 @@ always #9.2593 clk = ~clk; // 54 MHz
 reg reset = 1;
 reg [1:0] div = 0;
 reg ce_in = 0;
-reg [9:0] hcount = 0;
+reg [10:0] hcount = 0;
 reg enable = 0;
 reg signed [3:0] scale = -4'sd8;
 integer size = -8;
@@ -32,9 +47,9 @@ always @(posedge clk) begin
 		hcount <= 0;
 	end
 	else begin
-		ce_in <= (div == 2'd3);
-		div <= div + 1'd1;
-		if(div == 2'd3) hcount <= (hcount == H_TOTAL - 1) ? 0 : hcount + 1'd1;
+		ce_in <= (div == DIV - 1);
+		div <= (div == DIV - 1) ? 2'd0 : div + 1'd1;
+		if(div == DIV - 1) hcount <= (hcount == H_TOTAL - 1) ? 0 : hcount + 1'd1;
 	end
 end
 
@@ -44,8 +59,8 @@ wire ce_out, hs_out, de_out;
 wire [23:0] dout;
 zaparoo_hretime dut
 (
-	.clk(clk), .reset(reset), .ce_in(ce_in), .enable(enable), .mode(2'd1), .scale(scale),
-	.din({14'd0, hcount}), .hs_in(hs_in), .vs_in(1'b0), .de_in(de_in),
+	.clk(clk), .reset(reset), .ce_in(ce_in), .enable(enable), .mode(MODE), .scale(scale),
+	.din({13'd0, hcount}), .hs_in(hs_in), .vs_in(1'b0), .de_in(de_in),
 	.ce_out(ce_out), .dout(dout), .hs_out(hs_out), .vs_out(), .de_out(de_out)
 );
 
@@ -68,8 +83,8 @@ always @(posedge clk) begin
 			$display("FAIL: 480i pixel %0d got %03x", got, dout[9:0]);
 			errors <= errors + 1;
 		end
-		if(checking && got != 0 && ticks - last_tick < 3) begin
-			$display("FAIL: 480i spacing %0d clocks, need >= 3", ticks - last_tick);
+		if(checking && got != 0 && ticks - last_tick < MIN_GAP) begin
+			$display("FAIL: 480i spacing %0d clocks, need >= %0d", ticks - last_tick, MIN_GAP);
 			errors <= errors + 1;
 		end
 		if(checking && hs_out) begin
@@ -82,7 +97,7 @@ always @(posedge clk) begin
 	if(hs_out && !hs_out_d) begin
 		if(checking) begin
 			min_px = (size == 2) ? H_ACTIVE - 6 : H_ACTIVE;
-			span = ((got - 1) * 4 * (64 + size)) / 64;
+			span = ((got - 1) * DIV * (64 + size)) / 64;
 			if(got < min_px || got > H_ACTIVE) begin
 				$display("FAIL: 480i size %0d emitted %0d pixels, expected %0d", size, got, min_px);
 				errors <= errors + 1;

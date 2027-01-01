@@ -9,12 +9,13 @@
 //   0x3A001000: buffer 0   0x3A180000: buffer 1   (tight stride, width*4 B)
 //
 // Interim H-size extension: the poll reads a SECOND beat (bytes 0x08-0x0F).
-//   word2 [31:0] at 0x08: [31:16] magic 0x5A52, [15:8] reserved 0,
+//   word2 [31:0] at 0x08: [31:16] magic 0x5A52, [15:9] reserved 0,
+//   [8] wide: 468 pixels a line instead of 352, for 16:9 (ignored in 480i),
 //   [7:0] signed h_size, clamped here to -8..+2 (analog width stretch in
 //   1/64-pixel-period steps; 0 = retimer bypass). Without the 0x5A52 magic
 //   the field reads as 0, so legacy writers imply unity width. Word2 shares
-//   word1's ownership: a running frontend writes it (saved h_size, reserved
-//   byte 0) and Main writes it from its OSD page, test pattern and
+//   word1's ownership: a running frontend writes it (saved h_size and
+//   aspect) and Main writes it from its OSD page, test pattern and
 //   post-blank republish, with Main's save respawning the frontend so the
 //   writers never disagree. It applies only while word1's magic is valid. The deferred v3 protocol
 //   (plans/menu-crt-video-plan.md sec. 7) repurposes byte 0x08 and moves
@@ -64,6 +65,7 @@ module native_video_reader
 	output reg signed [7:0] h_offset_out,
 	output reg signed [5:0] v_offset_out,
 	output reg signed [7:0] h_size_out,
+	output reg         wide_out,
 
 	output reg   [7:0] r_out,
 	output reg   [7:0] g_out,
@@ -182,6 +184,8 @@ wire signed [7:0] ctrl_hsize = !word2_ok ? 8'sd0 :
                                (raw_hsize > 8'sd2)  ? 8'sd2 :
                                (raw_hsize < -8'sd8) ? -8'sd8 : raw_hsize;
 
+wire              ctrl_wide = word2_ok && ctrl_word2[8] && (ctrl_mode != 2'd1);
+
 // 480i: source line = displayed line * 2 + field, from one progressive frame.
 wire [8:0]  src_line  = scan_interlaced ? ({cur_line[7:0], 1'b0} + {8'd0, field_ddr}) : cur_line;
 wire [28:0] line_base = buf_base_addr + src_line * line_words;
@@ -218,6 +222,7 @@ always @(posedge ddr_clk) begin
 		h_offset_out       <= 8'sd0;
 		v_offset_out       <= 6'sd0;
 		h_size_out         <= 8'sd0;
+		wide_out           <= 1'b0;
 		line_words         <= 9'd160;
 		scan_lines         <= 9'd240;
 		scan_interlaced    <= 1'b0;
@@ -288,6 +293,7 @@ always @(posedge ddr_clk) begin
 					h_offset_out       <= 8'sd0;
 					v_offset_out       <= 6'sd0;
 					h_size_out         <= 8'sd0;
+					wide_out           <= 1'b0;
 					state              <= ST_IDLE;
 				end
 				else begin
@@ -296,7 +302,8 @@ always @(posedge ddr_clk) begin
 					v_offset_out <= extended ? $signed(ctrl_word1[7:2]) :
 					                (legacy_v > 4'sd2 ? 6'sd2 : {{2{legacy_v[3]}}, legacy_v});
 					h_size_out   <= ctrl_hsize;
-					line_words   <= (ctrl_mode == 2'd1) ? 9'd360 : 9'd176;
+					wide_out     <= ctrl_wide;
+					line_words   <= (ctrl_mode == 2'd1) ? 9'd360 : ctrl_wide ? 9'd234 : 9'd176;
 					scan_lines   <= (ctrl_mode == 2'd2) ? 9'd288 : 9'd240;
 					scan_interlaced <= (ctrl_mode == 2'd1);
 					two_bursts   <= (ctrl_mode == 2'd1);
@@ -390,7 +397,7 @@ wire        fifo_empty;
 reg         fifo_rd;
 
 // 1024 words: 480i preloads 2 x 360-word lines (720 words peak); the
-// progressive modes peak around 368 words with their 176-word lines.
+// progressive modes peak around two lines, 468 words when wide.
 dcfifo #(
 	.intended_device_family ("Cyclone V"),
 	.lpm_numwords           (1024),

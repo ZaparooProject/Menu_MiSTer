@@ -19,7 +19,8 @@
 // Split across two compiles so each stays inside the repo's 600 s per-test
 // wall clock at the 54 MHz video clock (about 8 s of CPU per simulated
 // frame on CI): the default build runs phases 0-5, and -DREADER_TB_PART2
-// runs phase 0 plus phases 6-9 from a cold reset.
+// runs phase 0 plus phases 6-9 from a cold reset. -DREADER_TB_WIDE runs phase
+// 0 plus the 16:9 rasters.
 
 `timescale 1ns/1ps
 
@@ -31,14 +32,18 @@ reg reset = 1;
 
 wire [1:0] vmode;
 wire       vfield;
+wire       vwide;
 
-// ce_pix divider mirrors menu.sv: /8 progressive, /4 480i.
+// ce_pix divider mirrors menu.sv: /8 progressive, /4 480i, /6 wide.
 reg [2:0] ce_div = 0;
+reg [2:0] wide_div = 0;
 reg       ce_pix = 0;
 always @(posedge clk_vid) begin
 	if (reset) ce_div <= 3'd0;
 		else  ce_div <= ce_div + 3'd1;
-	ce_pix <= (vmode == 2'd1) ? (ce_div[1:0] == 2'd0) : (ce_div == 3'd0);
+	wide_div <= (reset || wide_div == 3'd5) ? 3'd0 : wide_div + 3'd1;
+	ce_pix <= (vmode == 2'd1) ? (ce_div[1:0] == 2'd0) :
+	          vwide ? (wide_div == 3'd0) : (ce_div == 3'd0);
 end
 
 // ---- DDR model -------------------------------------------------------------
@@ -121,6 +126,7 @@ native_video_top dut
 	.vga_vcount     (),
 	.vga_new_frame  (new_frame),
 	.vga_mode       (vmode),
+	.vga_wide       (vwide),
 	.vga_field      (vfield),
 	.active         (active)
 );
@@ -220,6 +226,34 @@ initial begin
 	check("idle: only ctrl polls",       req_cnt[req_n-1], 2);
 	check("idle: poll addr",             req_addr[req_n-1], CTRL_ADDR);
 
+`ifdef READER_TB_WIDE
+	$display("--- wide: NTSC, PAL, 480i and back ---");
+	ctrl_q2 = {32'd0, 32'h5A52_0100};
+	publish(1, 4'd0, 8'sd0, 4'sd0, 1, 0);
+	wait (vwide === 1'b1);
+	wait (active === 1'b1);
+	wait_frames(2);
+	check("wide keeps h_size 0",         dut.reader.h_size_out, 0);
+	check_frame_fetch("wide-ntsc", BUF0_V2, 234, 240, 234, 1, 0, fld_a);
+	sample_r(460, 100, rs); check("wide: right edge painted", rs, 8'hFF);
+	ctrl_q2 = {32'd0, 32'h5A52_01FC}; // with h_size -4
+	publish(1, 4'd2, 8'sd0, 4'sd0, 2, 1);
+	wait (vmode === 2'd2);
+	wait_frames(2);
+	check("wide and h_size share word2", dut.reader.h_size_out, -4);
+	check_frame_fetch("wide-pal", BUF1_V2, 234, 288, 234, 1, 0, fld_a);
+	publish(1, 4'd1, 8'sd0, 4'sd0, 3, 0);
+	wait (vmode === 2'd1);
+	wait_frames(2);
+	check("480i ignores wide",           {31'd0, vwide}, 0);
+	check_frame_fetch("480i-wide", BUF0_V2, 360, 240, 180, 2, 1, fld_a);
+	ctrl_q2 = {32'd0, 32'hBEEF_0100};
+	publish(1, 4'd0, 8'sd0, 4'sd0, 4, 0);
+	wait (vmode === 2'd0);
+	wait_frames(2);
+	check("wide needs the word2 magic",  {31'd0, vwide}, 0);
+	check_frame_fetch("4:3 restored", BUF0_V2, 176, 240, 176, 1, 0, fld_a);
+`else
 `ifndef READER_TB_PART2
 	// Phase 1: v2 writer, mode 0, offsets +5/-3, buffer 0.
 	$display("--- phase 1: v2 mode 0 ---");
@@ -363,6 +397,7 @@ initial begin
 	wait_frames(2);
 	check("no word1 magic keeps h_size 0", dut.reader.h_size_out, 0);
 	ctrl_q2 = 64'd0;
+`endif
 `endif
 
 	if (errors == 0) $display("ALL CHECKS PASSED");
